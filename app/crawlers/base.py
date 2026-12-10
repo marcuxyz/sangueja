@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.http.client import HttpClient
 from app.services.whatsapp import Whatsapp
 from config.db.database import get_session
-from config.db.models import BloodCenterStock
+from config.db.models import BloodCenter, BloodCenterStock
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 TEMPLATE_PATH = ROOT_DIR / "templates" / "alert.jinja2"
@@ -41,6 +41,12 @@ class BaseCrawler(ABC):
         session = self.session or get_session()
         owns_session = self.session is None
         try:
+            BloodCenter.upsert(
+                session,
+                name=self.blood_center_name,
+                source_url=self.URL,
+                donation_url=getattr(self, "blood_center_address", None),
+            )
             existing_snapshot = BloodCenterStock.save_snapshot(
                 session,
                 self.blood_center_name,

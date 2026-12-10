@@ -14,8 +14,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--bloodcenter",
+        type=str.lower,
         choices=CRAWLERS.keys(),
-        help="Executa deteminado crawler de acordo com o valor passado"
+        help="Executa deteminado crawler de acordo com o valor passado",
     )
     args = parser.parse_args()
 
