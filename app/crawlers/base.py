@@ -3,9 +3,12 @@ from pathlib import Path
 
 from jinja2 import Template
 
+from sqlalchemy.orm import Session
+
 from app.http.client import HttpClient
-from app.repositories.blood_center import BloodCenterRepository
 from app.services.whatsapp import Whatsapp
+from config.db.database import get_session
+from config.db.models import BloodCenterStock
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 TEMPLATE_PATH = ROOT_DIR / "templates" / "alert.jinja2"
@@ -16,10 +19,10 @@ class BaseCrawler(ABC):
     def __init__(
         self,
         client: HttpClient | None = None,
-        blood_center_repository: BloodCenterRepository | None = None,
+        session: Session | None = None,
     ):
         self.client = client or HttpClient(self.URL)
-        self.blood_center_repository = blood_center_repository or BloodCenterRepository()
+        self.session = session
 
     def execute(self):
         raw_data = self.fetch()
@@ -34,12 +37,25 @@ class BaseCrawler(ABC):
 
         return self.parsed_data
 
-    def save_blood_data(self, parsed_document):
-        return self.blood_center_repository.save_snapshot(
-            self.blood_center_name,
-            parsed_document["collected_at"],
-            parsed_document["blood_types"],
-        )
+    def save_blood_data(self, parsed_document) -> bool:
+        session = self.session or get_session()
+        owns_session = self.session is None
+        try:
+            existing_snapshot = BloodCenterStock.save_snapshot(
+                session,
+                self.blood_center_name,
+                parsed_document["collected_at"],
+                parsed_document["blood_types"],
+            )
+            if not existing_snapshot:
+                session.commit()
+            return existing_snapshot
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            if owns_session:
+                session.close()
 
     def send_alert(self) -> bool:
         """Send a WhatsApp alert when there are blood types in warning status."""

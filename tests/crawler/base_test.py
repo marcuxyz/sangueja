@@ -11,15 +11,16 @@ class DummyCrawler(BaseCrawler):
         self.blood_center_address = "https://example.org/doar"
         self._dummy_parsed_data = parsed_data
         self._existing_snapshot = existing_snapshot
-        repo = MagicMock()
-        repo.save_snapshot.return_value = existing_snapshot
-        super().__init__(client=MagicMock(), blood_center_repository=repo)
+        super().__init__(client=MagicMock(), session=MagicMock())
 
     def fetch(self) -> str:
         return ""
 
     def parse(self, raw_data: str) -> dict:
         return self._dummy_parsed_data
+
+    def save_blood_data(self, parsed_document) -> bool:
+        return self._existing_snapshot
 
 
 @patch("app.crawlers.base.Whatsapp")

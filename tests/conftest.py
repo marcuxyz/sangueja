@@ -1,10 +1,9 @@
 import pytest
-
 from dotenv import load_dotenv
-from rich import print
+from sqlalchemy import select
 
-from config.db.connection import Connection
-from config.db.transactions import Transaction
+from config.db.database import get_engine, get_session
+from config.db.models import Base, BloodCenter, BloodType
 from utils import load_fixture
 
 load_dotenv()
@@ -12,27 +11,25 @@ load_dotenv()
 
 @pytest.fixture(autouse=True)
 def before():
-    connection = Connection().connect()
-    transaction = Transaction(connection)
+    engine = get_engine()
+    Base.metadata.create_all(bind=engine)
+    with get_session() as session:
+        for name in ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"):
+            if session.scalar(select(BloodType).where(BloodType.name == name)) is None:
+                session.add(BloodType(name=name))
 
-    transaction.create_all()
-    for blood_type in ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"):
-        transaction.insert_blood_type(blood_type)
-    connection.commit()
+        if (
+            session.scalar(select(BloodCenter).where(BloodCenter.name == "Hemoba"))
+            is None
+        ):
+            session.add(BloodCenter(name="Hemoba"))
 
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "INSERT INTO blood_centers(name) VALUES (%s)"
-            + " ON CONFLICT (name) DO NOTHING",
-            ("Hemoba",),
-        )
-        connection.commit()
+        session.commit()
 
     try:
-        yield connection
+        yield engine
     finally:
-        transaction.drop_all()
-        connection.close()
+        Base.metadata.drop_all(bind=engine)
 
 
 @pytest.fixture

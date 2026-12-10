@@ -1,10 +1,11 @@
 from unittest.mock import patch
 
+from sqlalchemy import func, select
+
 from app.crawlers.base import BaseCrawler
 from app.crawlers.hemoba.crawler import HemobaCrawler
-from config.db.connection import Connection
-from config.db.transactions import Transaction
-from app.http.client import HttpClient
+from config.db.database import get_session
+from config.db.models import BloodCenter, BloodCenterStock, BloodStockItem
 
 
 @patch.object(BaseCrawler, "execute", return_value={"name": "Hemoba"})
@@ -21,31 +22,29 @@ def test_base_execute_is_called_once_times(mock_execute):
 def test_return_data_of_database(
     download_html, mock_send_alert, hemoba_html, monkeypatch
 ):
-    conn = Connection().connect()
     download_html.return_value.text = hemoba_html
     monkeypatch.setenv("WHATSAPP_URL", "https://test.whatsapp")
     monkeypatch.setenv("WHATSAPP_TOKEN", "9A8897CGS7")
     monkeypatch.setenv("WHATSAPP_NUMBER", "719899999999")
 
-    with conn.cursor() as cursor:
-        cursor.execute(
-            "INSERT INTO blood_centers(name) VALUES (%s)"
-            + " ON CONFLICT (name) DO NOTHING",
-            ("Hemoba",),
-        )
-        conn.commit()
-
     crawler = HemobaCrawler()
+    with get_session() as session:
+        BloodCenter.upsert(session, name="Hemoba")
+        session.commit()
+
     first_result = crawler.execute()
     second_result = crawler.execute()
 
-    with conn.cursor() as cur:
-        cur.execute("SELECT name FROM blood_centers;")
-        blood_center = cur.fetchone()
-        cur.execute("SELECT COUNT(*) FROM blood_center_stocks;")
-        blood_center_stocks = cur.fetchone()[0]
-        cur.execute("SELECT COUNT(*) FROM blood_stock_items;")
-        blood_stock_items = cur.fetchone()[0]
+    with get_session() as session:
+        blood_center = session.scalar(
+            select(BloodCenter).where(BloodCenter.name == "Hemoba")
+        )
+        blood_center_stocks = session.scalar(
+            select(func.count()).select_from(BloodCenterStock)
+        )
+        blood_stock_items = session.scalar(
+            select(func.count()).select_from(BloodStockItem)
+        )
 
     mock_send_alert.assert_called_once_with()
     assert blood_center is not None

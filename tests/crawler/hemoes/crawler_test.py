@@ -1,10 +1,11 @@
 from unittest.mock import patch
 
+from sqlalchemy import func, select
+
 from app.crawlers.base import BaseCrawler
 from app.crawlers.hemoes.crawler import HemoesCrawler
-from config.db.connection import Connection
-from config.db.transactions import Transaction
-from app.http.client import HttpClient
+from config.db.database import get_session
+from config.db.models import BloodCenter, BloodCenterStock, BloodStockItem
 
 
 @patch.object(BaseCrawler, "execute", return_value={"name": "Homes"})
@@ -23,30 +24,28 @@ def test_return_data_of_database(
     download_html, mock_send_alert, hemoes_fixture, monkeypatch
 ):
     crawler = HemoesCrawler()
-    conn = Connection().connect()
     download_html.return_value.text = hemoes_fixture
     monkeypatch.setenv("WHATSAPP_URL", "https://test.whatsapp")
     monkeypatch.setenv("WHATSAPP_TOKEN", "9A8897CGS7")
     monkeypatch.setenv("WHATSAPP_NUMBER", "719899999999")
 
-    with conn.cursor() as cursor:
-        cursor.execute(
-            "INSERT INTO blood_centers(name) VALUES (%s)"
-            + " ON CONFLICT (name) DO NOTHING",
-            (crawler.blood_center_name,),
-        )
-        conn.commit()
+    with get_session() as session:
+        BloodCenter.upsert(session, name=crawler.blood_center_name)
+        session.commit()
 
     first_result = crawler.execute()
     second_result = crawler.execute()
 
-    with conn.cursor() as cur:
-        cur.execute("SELECT name FROM blood_centers;")
-        blood_center = cur.fetchone()
-        cur.execute("SELECT COUNT(*) FROM blood_center_stocks;")
-        blood_center_stocks = cur.fetchone()[0]
-        cur.execute("SELECT COUNT(*) FROM blood_stock_items;")
-        blood_stock_items = cur.fetchone()[0]
+    with get_session() as session:
+        blood_center = session.scalar(
+            select(BloodCenter).where(BloodCenter.name == crawler.blood_center_name)
+        )
+        blood_center_stocks = session.scalar(
+            select(func.count()).select_from(BloodCenterStock)
+        )
+        blood_stock_items = session.scalar(
+            select(func.count()).select_from(BloodStockItem)
+        )
 
     mock_send_alert.assert_called_once_with()
     assert blood_center is not None
@@ -59,15 +58,10 @@ def test_return_data_of_database(
 @patch("app.crawlers.base.HttpClient.download_html")
 def test_return_critical_blood_types(download_html, mock_send_alert, hemoes_fixture):
     download_html.return_value.text = hemoes_fixture
-    conn = Connection().connect()
     crawler = HemoesCrawler()
-    with conn.cursor() as cursor:
-        cursor.execute(
-            "INSERT INTO blood_centers(name) VALUES (%s)"
-            + " ON CONFLICT (name) DO NOTHING",
-            (crawler.blood_center_name,),
-        )
-        conn.commit()
+    with get_session() as session:
+        BloodCenter.upsert(session, name=crawler.blood_center_name)
+        session.commit()
 
     crawler.execute()
     warning_blood_types = list(crawler.filter_warning_blood_types())
@@ -86,17 +80,11 @@ def test_return_critical_blood_types(download_html, mock_send_alert, hemoes_fixt
 @patch.object(HemoesCrawler, "send_alert")
 @patch("app.crawlers.base.HttpClient.download_html")
 def test_valid_message_data(download_html, mock_send_alert, hemoes_fixture):
-    conn = Connection().connect()
     download_html.return_value.text = hemoes_fixture
     crawler = HemoesCrawler()
-
-    with conn.cursor() as cursor:
-        cursor.execute(
-            "INSERT INTO blood_centers(name) VALUES (%s)"
-            + " ON CONFLICT (name) DO NOTHING",
-            (crawler.blood_center_name,),
-        )
-        conn.commit()
+    with get_session() as session:
+        BloodCenter.upsert(session, name=crawler.blood_center_name)
+        session.commit()
 
     crawler.execute()
     message_notification = crawler.message_data(crawler.parsed_data)
@@ -107,6 +95,7 @@ def test_valid_message_data(download_html, mock_send_alert, hemoes_fixture):
 
 def test_crawler_uses_source_url_from_environment(monkeypatch):
     crawler = HemoesCrawler()
+    assert crawler.URL is not None
 
 
 def test_crawler_parser_is_hemoba_parser():
