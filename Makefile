@@ -9,3 +9,7 @@ format:
 .PHONY: check
 check:
 	uv run black -l 89 --check tests app
+
+.PHONY: migrate
+migrate:
+	uv run alembic upgrade head
