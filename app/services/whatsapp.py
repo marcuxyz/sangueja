@@ -6,7 +6,7 @@ from app.http.client import HttpClient
 
 class Whatsapp:
     def __init__(self, url: str = None):
-        self.client = HttpClient(os.environ["WHATSAPP_URL"] or url)
+        self.client = HttpClient(os.getenv("WHATSAPP_URL") or url)
 
     def send_notification(self, message: str) -> bool:
         """Send a text notification through the configured WhatsApp client.
